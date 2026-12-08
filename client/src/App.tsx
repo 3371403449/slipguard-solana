@@ -58,7 +58,26 @@ interface AnalysisPayload {
     totalSellCount: number;
     explorerUrl: string;
   }>;
+  jupiterQuote?: {
+    entryImpactBps: number;
+    routes: string[];
+    outAmount: string;
+  } | null;
   evaluation: GuardrailEvaluation;
+}
+
+interface WalletPnlAudit {
+  walletAddress: string;
+  totalRealizedPnlUsd: number;
+  totalUnrealizedPnlUsd: number;
+  totalTokens: number;
+  tokenStats: Array<{
+    address: string;
+    name: string;
+    symbol: string;
+    realizedPnlUsd: number;
+    unrealizedPnlUsd: number | null;
+  }>;
 }
 
 interface PaperPosition {
@@ -141,8 +160,33 @@ export default function App() {
     }
   });
 
-  // Blink preview modal
+  // Blink & Wallet PnL modals
   const [blinkModalJson, setBlinkModalJson] = useState<string | null>(null);
+  const [walletModalOpen, setWalletModalOpen] = useState<boolean>(false);
+  const [walletQueryInput, setWalletQueryInput] = useState<string>('BTRmtKFCu7QSVNHQJiHbn5xVurtPJv6zuDZZmQAYCivf');
+  const [walletPnlData, setWalletPnlData] = useState<WalletPnlAudit | null>(null);
+  const [walletPnlLoading, setWalletPnlLoading] = useState<boolean>(false);
+  const [walletPnlError, setWalletPnlError] = useState<string | null>(null);
+
+  const openWalletPnlAudit = useCallback(async (addr: string) => {
+    const clean = addr.trim();
+    if (!clean) return;
+    setWalletQueryInput(clean);
+    setWalletModalOpen(true);
+    setWalletPnlLoading(true);
+    setWalletPnlError(null);
+    try {
+      const r = await fetch(`/api/wallet-pnl/${encodeURIComponent(clean)}`);
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'Wallet PnL lookup failed');
+      setWalletPnlData(j as WalletPnlAudit);
+    } catch (err: any) {
+      setWalletPnlData(null);
+      setWalletPnlError(err?.message || 'Wallet PnL lookup failed');
+    } finally {
+      setWalletPnlLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     try {
@@ -178,6 +222,13 @@ export default function App() {
   useEffect(() => {
     refreshBalance(wallet.pubkey);
   }, [wallet.pubkey, refreshBalance]);
+
+  useEffect(() => {
+    const w = urlParams.get('wallet');
+    if (w && !walletModalOpen && !walletPnlData && !walletPnlLoading) {
+      openWalletPnlAudit(w);
+    }
+  }, [urlParams, walletModalOpen, walletPnlData, walletPnlLoading, openWalletPnlAudit]);
 
   useEffect(() => {
     if (urlParams.get('blink') === '1' && analysis && !blinkModalJson) {
@@ -526,6 +577,9 @@ export default function App() {
             </b>{' '}
             ({balanceSol != null ? `${balanceSol} SOL` : '...'})
           </span>
+          <button type="button" className="btn" onClick={() => openWalletPnlAudit(walletQueryInput)}>
+            Wallet PnL Audit
+          </button>
           <button type="button" className="btn btn-primary" onClick={handleAirdrop} disabled={txBusy}>
             Airdrop 0.5 SOL
           </button>
@@ -853,6 +907,17 @@ export default function App() {
                       <span>Required Breakeven Move</span>
                       <b className="pos">+{liveEval.routing.splitRoute.breakevenPct}%</b>
                     </div>
+                    {analysis.jupiterQuote && (
+                      <div className="kv">
+                        <span>Jupiter Live Entry Impact</span>
+                        <b className="num" style={{ color: 'var(--cyan)' }}>
+                          {analysis.jupiterQuote.entryImpactBps} bps
+                          {analysis.jupiterQuote.routes.length > 0
+                            ? ` (${analysis.jupiterQuote.routes.slice(0, 2).join(' + ')})`
+                            : ''}
+                        </b>
+                      </div>
+                    )}
                   </div>
                   <div style={{ marginTop: 10 }}>
                     {liveEval.routing.allocations.slice(0, 3).map((a) => (
@@ -1008,7 +1073,15 @@ export default function App() {
                             <td>
                               <a href={t.explorerUrl} target="_blank" rel="noreferrer">
                                 {t.address.slice(0, 5)}..{t.address.slice(-4)}
-                              </a>
+                              </a>{' '}
+                              <button
+                                type="button"
+                                className="chip"
+                                style={{ marginLeft: 4 }}
+                                onClick={() => openWalletPnlAudit(t.address)}
+                              >
+                                PnL
+                              </button>
                             </td>
                             <td className={t.realizedPnlUsd >= 0 ? 'pos' : 'neg'}>
                               {t.realizedPnlUsd >= 0 ? '+' : ''}
@@ -1212,6 +1285,96 @@ export default function App() {
           </div>
         </section>
       </main>
+
+      {walletModalOpen && (
+        <div className="modal-backdrop" onClick={() => setWalletModalOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="panel-head">
+              <h2 className="panel-title">CoinGecko Pro · Solana Wallet PnL &amp; Risk Auditor</h2>
+              <button type="button" className="btn" onClick={() => setWalletModalOpen(false)}>
+                Close
+              </button>
+            </div>
+            <form
+              className="search-row"
+              style={{ marginTop: 0, marginBottom: 12 }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                openWalletPnlAudit(walletQueryInput);
+              }}
+            >
+              <input
+                type="text"
+                className="search-input num"
+                placeholder="Enter Solana wallet address..."
+                value={walletQueryInput}
+                onChange={(e) => setWalletQueryInput(e.target.value)}
+              />
+              <button type="submit" className="btn btn-primary" disabled={walletPnlLoading}>
+                {walletPnlLoading ? 'Loading...' : 'Audit Wallet'}
+              </button>
+            </form>
+            {walletPnlError && <div className="banner banner-fail">{walletPnlError}</div>}
+            {walletPnlData && (
+              <>
+                <div className="sliders-grid" style={{ marginBottom: 12 }}>
+                  <div className="slider-card">
+                    <div className="slider-top">
+                      <span>Total Realized PnL</span>
+                      <b className={`num ${walletPnlData.totalRealizedPnlUsd >= 0 ? 'pos' : 'neg'}`}>
+                        {walletPnlData.totalRealizedPnlUsd >= 0 ? '+' : ''}
+                        {fmtCompactUsd(walletPnlData.totalRealizedPnlUsd)}
+                      </b>
+                    </div>
+                  </div>
+                  <div className="slider-card">
+                    <div className="slider-top">
+                      <span>Total Unrealized PnL</span>
+                      <b className={`num ${walletPnlData.totalUnrealizedPnlUsd >= 0 ? 'pos' : 'neg'}`}>
+                        {walletPnlData.totalUnrealizedPnlUsd >= 0 ? '+' : ''}
+                        {fmtCompactUsd(walletPnlData.totalUnrealizedPnlUsd)}
+                      </b>
+                    </div>
+                  </div>
+                  <div className="slider-card">
+                    <div className="slider-top">
+                      <span>Solana Tokens Traded</span>
+                      <b className="num">{walletPnlData.totalTokens}</b>
+                    </div>
+                  </div>
+                </div>
+                <table className="ledger-table">
+                  <thead>
+                    <tr>
+                      <th>Token</th>
+                      <th>Symbol</th>
+                      <th>Realized PnL</th>
+                      <th>Unrealized PnL</th>
+                    </tr>
+                  </thead>
+                  <tbody className="num">
+                    {walletPnlData.tokenStats.map((ts) => (
+                      <tr key={ts.address}>
+                        <td>{ts.name}</td>
+                        <td>{ts.symbol}</td>
+                        <td className={ts.realizedPnlUsd >= 0 ? 'pos' : 'neg'}>
+                          {ts.realizedPnlUsd >= 0 ? '+' : ''}
+                          {fmtCompactUsd(ts.realizedPnlUsd)}
+                        </td>
+                        <td className={(ts.unrealizedPnlUsd ?? 0) >= 0 ? 'pos' : 'neg'}>
+                          {ts.unrealizedPnlUsd == null
+                            ? 'n/a'
+                            : `${ts.unrealizedPnlUsd >= 0 ? '+' : ''}${fmtCompactUsd(ts.unrealizedPnlUsd)}`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {blinkModalJson && (
         <div className="modal-backdrop" onClick={() => setBlinkModalJson(null)}>

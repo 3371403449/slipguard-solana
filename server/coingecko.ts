@@ -497,3 +497,51 @@ export async function getTokenMarketBundle(mint: string, preferredPoolAddress?: 
     topTraders
   };
 }
+
+export interface WalletPnlTokenStat {
+  address: string;
+  name: string;
+  symbol: string;
+  realizedPnlUsd: number;
+  unrealizedPnlUsd: number | null;
+}
+
+export interface WalletPnlAudit {
+  walletAddress: string;
+  totalRealizedPnlUsd: number;
+  totalUnrealizedPnlUsd: number;
+  totalTokens: number;
+  tokenStats: WalletPnlTokenStat[];
+}
+
+/** CoinGecko Analyst Pro endpoint: inspect historical Solana trading PnL for any wallet address. */
+export async function getWalletPnlAudit(walletAddress: string): Promise<WalletPnlAudit> {
+  const cfg = getTierConfig();
+  if (cfg.tier !== 'pro') {
+    throw new Error('Wallet PnL audit requires CoinGecko Analyst/Pro API key (COINGECKO_PRO_API_KEY)');
+  }
+  const cleanAddr = walletAddress.trim();
+  const raw = await cachedFetchJson<{ data?: { attributes?: any } }>(
+    `wallet_pnl_pro_${cleanAddr}`,
+    120_000,
+    `${cfg.onchainBase}/wallets/${encodeURIComponent(cleanAddr)}/pnl?networks=solana`,
+    cfg.onchainHeaders,
+    false
+  );
+  const a = raw?.data?.attributes || {};
+  const stats = Array.isArray(a.token_stats) ? a.token_stats : [];
+
+  return {
+    walletAddress: cleanAddr,
+    totalRealizedPnlUsd: Math.round((Number(a.total_realized_pnl_usd) || 0) * 100) / 100,
+    totalUnrealizedPnlUsd: Math.round((Number(a.total_unrealized_pnl_usd) || 0) * 100) / 100,
+    totalTokens: Number(a.total_tokens) || stats.length,
+    tokenStats: stats.slice(0, 8).map((t: any) => ({
+      address: String(t.address || ''),
+      name: String(t.name || t.symbol || 'Token'),
+      symbol: String(t.symbol || t.name || 'TOKEN'),
+      realizedPnlUsd: Math.round((Number(t.realized_pnl_usd) || 0) * 100) / 100,
+      unrealizedPnlUsd: t.unrealized_pnl_usd != null ? Math.round(Number(t.unrealized_pnl_usd) * 100) / 100 : null
+    }))
+  };
+}

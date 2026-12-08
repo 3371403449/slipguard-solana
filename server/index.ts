@@ -13,11 +13,13 @@ import {
   getApiTier,
   getSolanaPools,
   getSolPriceUsd,
-  getTokenMarketBundle
+  getTokenMarketBundle,
+  getWalletPnlAudit
 } from './coingecko.js';
 import {
   buildGuardedMemoTransaction,
   getDevnetBalanceSol,
+  getJupiterQuoteCheck,
   inspectSolanaMint,
   requestDevnetAirdropSol,
   sendSignedDevnetTransaction
@@ -80,10 +82,11 @@ app.get('/api/analyze/:mint', async (req, res) => {
     const preferredPool = typeof req.query.pool === 'string' ? req.query.pool : undefined;
     const params = parseRiskParams(req.query);
 
-    const [bundle, mintAudit, sol] = await Promise.all([
+    const [bundle, mintAudit, sol, jupiterQuote] = await Promise.all([
       getTokenMarketBundle(mint, preferredPool),
       inspectSolanaMint(mint),
-      getSolPriceUsd()
+      getSolPriceUsd(),
+      getJupiterQuoteCheck(mint, params.tradeSizeUsd)
     ]);
 
     if (bundle.topHolders.length > 0) {
@@ -129,10 +132,25 @@ app.get('/api/analyze/:mint', async (req, res) => {
       cexBasisPct: bundle.cexBasisPct,
       topHolders: bundle.topHolders,
       topTraders: bundle.topTraders,
+      jupiterQuote,
       evaluation
     });
   } catch (err: any) {
     res.status(500).json({ error: err?.message || 'Analysis failed' });
+  }
+});
+
+app.get('/api/wallet-pnl/:address', async (req, res) => {
+  try {
+    const address = String(req.params.address || '').trim();
+    if (!address || address.length < 32) {
+      res.status(400).json({ error: 'Invalid Solana wallet address' });
+      return;
+    }
+    const audit = await getWalletPnlAudit(address);
+    res.json(audit);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Wallet PnL lookup failed' });
   }
 });
 

@@ -205,3 +205,51 @@ export async function sendSignedDevnetTransaction(signedBase64: string): Promise
     explorerUrl: `https://explorer.solana.com/tx/${signature}?cluster=devnet`
   };
 }
+
+export interface JupiterQuoteCheck {
+  entryImpactBps: number;
+  routes: string[];
+  outAmount: string;
+}
+
+const jupCache = new Map<string, { expiresAt: number; data: JupiterQuoteCheck | null }>();
+
+/** Cross-check analytical AMM impact against live Jupiter aggregator routing (USDC -> mint). */
+export async function getJupiterQuoteCheck(outputMint: string, tradeSizeUsd: number): Promise<JupiterQuoteCheck | null> {
+  const usdcMint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+  if (!outputMint || outputMint === usdcMint) return null;
+  const roundedSize = Math.max(50, Math.round(tradeSizeUsd));
+  const key = `${outputMint}_${roundedSize}`;
+  const hit = jupCache.get(key);
+  if (hit && hit.expiresAt > Date.now()) return hit.data;
+
+  try {
+    const amountRaw = Math.round(roundedSize * 1_000_000);
+    const url = `https://lite-api.jup.ag/swap/v1/quote?inputMint=${usdcMint}&outputMint=${encodeURIComponent(outputMint)}&amount=${amountRaw}&slippageBps=150`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
+    if (!res.ok) {
+      jupCache.set(key, { expiresAt: Date.now() + 20_000, data: null });
+      return null;
+    }
+    const q = (await res.json()) as any;
+    const pct = Math.abs(Number(q.priceImpactPct) || 0);
+    const routes: string[] = Array.from(
+      new Set(
+        ((q.routePlan || []) as any[])
+          .map((r) => String(r?.swapInfo?.label || '').trim())
+          .filter(Boolean)
+      )
+    ).slice(0, 4);
+
+    const out: JupiterQuoteCheck = {
+      entryImpactBps: Math.round(pct * 10000 * 10) / 10,
+      routes,
+      outAmount: String(q.outAmount || '0')
+    };
+    jupCache.set(key, { expiresAt: Date.now() + 30_000, data: out });
+    return out;
+  } catch {
+    jupCache.set(key, { expiresAt: Date.now() + 15_000, data: null });
+    return null;
+  }
+}

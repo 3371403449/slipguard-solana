@@ -42,6 +42,9 @@ Built for the **CoinGecko x Solana Long Tail Hackathon — Trading & Financial M
 ### 3. Live Solana Action / Blink Spec Payload (`GET /api/actions/guard`)
 ![SlipGuard Solana Action Blink Modal](docs/screenshots/3-blink-modal.png)
 
+### 4. CoinGecko Pro Smart-Money Wallet PnL Auditor (`GET /onchain/wallets/{address}/pnl`)
+![SlipGuard Wallet PnL Auditor](docs/screenshots/4-wallet-pnl.png)
+
 ---
 
 ## How CoinGecko API is Used
@@ -59,6 +62,7 @@ All CoinGecko and GeckoTerminal requests are routed exclusively through the Node
   - `GET /onchain/networks/solana/tokens/{mint}/info` — retrieves CoinGecko GT Security Score, metadata, and fallback holder distribution
   - `GET /onchain/networks/solana/tokens/{mint}/top_holders?holders=10` — Analyst/Pro top holder concentration & USD value audit
   - `GET /onchain/networks/solana/tokens/{mint}/top_traders?traders=5` — Analyst/Pro smart-money realized PnL & buy/sell flow leaderboard
+  - `GET /onchain/wallets/{address}/pnl?networks=solana` — Analyst/Pro full Solana wallet realized/unrealized PnL and per-token breakdown (`Wallet PnL Audit` modal)
   - `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?aggregate=1&limit=72&currency=usd` — drives realized volatility, 24h 95% Historical VaR, max drawdown, and the 72h SVG price chart
   - `GET /onchain/networks/solana/pools/{pool}/trades?trade_volume_in_usd_greater_than=10` — computes live buy/sell swap pressure
   - `GET /simple/price?ids=solana&vs_currencies=usd` & `GET /simple/token_price/solana` — retrieves live SOL/USD gas pricing and DEX-vs-CoinGecko spot basis
@@ -77,8 +81,9 @@ On-chain pool, OHLCV, and swap data provided by [GeckoTerminal](https://www.geck
    - Builds real unsigned Solana Devnet transactions (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) embedding compact deterministic guardrail verdicts (`<= 180` bytes: `SlipGuard/v1|SYM(mint)|SIDE|VERDICT|$SIZE|rt=XXbps|var=X.X%|liq=$XXk|score=XX/100`).
    - Supports signing via Phantom/Solflare browser wallets or the built-in Devnet Burner Wallet (`Keypair.generate()`), broadcasts signed transactions (`sendRawTransaction`), and links directly to Solana Explorer (`?cluster=devnet`).
 
-3. **Solana Actions / Blinks (`GET /actions.json`, `GET|POST /api/actions/guard`)**
+3. **Solana Actions / Blinks & Live Jupiter Quote Cross-Check (`GET /actions.json`, `GET|POST /api/actions/guard`, `server/solana.ts`)**
    - Serves CORS-enabled Solana Action v2.1.3 metadata (`X-Blockchain-Ids: solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`) exposing live pre-trade safety scores, Safe Cap quick actions, and serialized Devnet attestation transactions.
+   - Cross-checks analytical AMM slippage against live Jupiter Aggregator v1 routing (`https://lite-api.jup.ag/swap/v1/quote`) inline on the Execution card.
 
 ---
 
