@@ -136,7 +136,7 @@ Then open `http://localhost:3000`.
 
 ## Demo Video
 
-- **3-Minute Demo Video**: `[Add your unlisted YouTube / Loom / X video link before Superteam Earn submission]`
+- **63-Second 1080p Demo Video**: https://youtu.be/y-9oxgbUhVI
 
 ---
 
