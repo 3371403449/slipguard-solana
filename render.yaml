@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: slipguard-solana
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: COINGECKO_PRO_API_KEY
+        sync: false
+      - key: SOLANA_MAINNET_RPC
+        value: https://api.mainnet-beta.solana.com
+      - key: SOLANA_DEVNET_RPC
+        value: https://api.devnet.solana.com
