@@ -4,6 +4,9 @@
 
 Built for the **CoinGecko x Solana Long Tail Hackathon — Trading & Financial Markets with CoinGecko Data**.
 
+- **Narrated 1080p Demo Video**: https://youtu.be/lpb7fN3fO1Q
+- **GitHub Repository**: https://github.com/3371403449/slipguard-solana
+
 > *"Are the numbers right, and is the risk handled?"*  
 > Most Solana meme and long-tail trading bots execute blind market swaps into shallow pools, ignore exit impact, miss freeze authorities, and blow past tail-risk limits. **SlipGuard** models round-trip execution cost across multiple DEX pools, verifies on-chain mint authorities live against Solana Mainnet RPC, sizes positions strictly within user-defined slippage and 24h 95% VaR limits, and anchors pre-trade guardrail attestations on Solana Devnet.
 
@@ -94,7 +97,7 @@ On-chain pool, OHLCV, and swap data provided by [GeckoTerminal](https://www.geck
 
 ### 1. Install dependencies & configure environment
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/3371403449/slipguard-solana.git
 cd slipguard-solana
 npm install
 cp .env.example .env
@@ -141,7 +144,7 @@ Then open `http://localhost:3000`.
 
 ## Demo Video
 
-- **63-Second 1080p Demo Video**: https://youtu.be/y-9oxgbUhVI
+- **1m 41s 1080p Narrated Demo Video**: https://youtu.be/lpb7fN3fO1Q
 
 ---
 
