@@ -140,6 +140,21 @@ app.get('/api/analyze/:mint', async (req, res) => {
   }
 });
 
+app.get('/api/jupiter-quote', async (req, res) => {
+  try {
+    const mint = String(req.query.mint || '').trim();
+    if (!mint || mint.length < 32) {
+      res.status(400).json({ error: 'Invalid Solana mint address' });
+      return;
+    }
+    const sizeUsd = Math.max(50, Math.min(250_000, Number(req.query.sizeUsd) || 1000));
+    const jupiterQuote = await getJupiterQuoteCheck(mint, sizeUsd);
+    res.json({ mint, sizeUsd, jupiterQuote });
+  } catch (err: any) {
+    res.status(502).json({ error: err?.message || 'Jupiter quote lookup failed' });
+  }
+});
+
 app.get('/api/wallet-pnl/:address', async (req, res) => {
   try {
     const address = String(req.params.address || '').trim();

@@ -148,7 +148,10 @@ export default function App() {
   }));
   const [balanceSol, setBalanceSol] = useState<number | null>(null);
   const [txBusy, setTxBusy] = useState<boolean>(false);
-  const [txBanner, setTxBanner] = useState<{ kind: 'ok' | 'warn' | 'fail'; text: string; url?: string } | null>(null);
+  const [txBanner, setTxBanner] = useState<{ kind: 'ok' | 'warn' | 'fail'; text: string; url?: string; linkLabel?: string } | null>(null);
+  const [liveJupiterQuote, setLiveJupiterQuote] = useState<{ sizeUsd: number; quote: AnalysisPayload['jupiterQuote'] } | null>(null);
+  const [jupLoading, setJupLoading] = useState<boolean>(false);
+  const [copiedWallet, setCopiedWallet] = useState<boolean>(false);
 
   // Paper Trading Ledger persisted locally
   const [positions, setPositions] = useState<PaperPosition[]>(() => {
@@ -293,6 +296,8 @@ export default function App() {
       .then((data) => {
         if (cancelled) return;
         setAnalysis(data);
+        setLiveJupiterQuote({ sizeUsd: tradeSizeUsd, quote: data.jupiterQuote ?? null });
+        setJupLoading(false);
         if (data.solPriceUsd) setSolPriceUsd(data.solPriceUsd);
         // Live mark-to-market update for any open paper positions on this mint
         const livePx = data.primaryPool?.priceUsd || data.ohlcvMetrics.lastPrice;
@@ -315,6 +320,34 @@ export default function App() {
     // Only re-fetch market/RPC data when mint or pool changes; sliders recompute instantaneously locally
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedMint, selectedPoolAddr]);
+
+  // Dynamically sync Jupiter aggregator quote when Proposed Trade Size changes
+  useEffect(() => {
+    const mint = analysis?.mint;
+    if (!mint) return;
+    if (liveJupiterQuote?.sizeUsd === tradeSizeUsd) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setJupLoading(true);
+      fetch(`/api/jupiter-quote?mint=${encodeURIComponent(mint)}&sizeUsd=${tradeSizeUsd}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (!cancelled && j) {
+            setLiveJupiterQuote({ sizeUsd: tradeSizeUsd, quote: j.jupiterQuote ?? null });
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setJupLoading(false);
+        });
+    }, 450);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [analysis?.mint, tradeSizeUsd, liveJupiterQuote?.sizeUsd]);
 
   // Zero-drift shared client recomputation whenever sliders move
   const liveEval: GuardrailEvaluation | null = useMemo(() => {
@@ -388,7 +421,12 @@ export default function App() {
         url: `https://explorer.solana.com/tx/${json.signature}?cluster=devnet`
       });
     } catch (err: any) {
-      setTxBanner({ kind: 'warn', text: err?.message || 'Devnet faucet throttled' });
+      setTxBanner({
+        kind: 'warn',
+        text: err?.message || 'Devnet faucet throttled',
+        url: 'https://faucet.solana.com/',
+        linkLabel: 'Open Solana Web Faucet ->'
+      });
     } finally {
       setTxBusy(false);
     }
@@ -576,6 +614,18 @@ export default function App() {
               {wallet.pubkey.slice(0, 5)}..{wallet.pubkey.slice(-4)}
             </b>{' '}
             ({balanceSol != null ? `${balanceSol} SOL` : '...'})
+            <button
+              type="button"
+              className="chip"
+              style={{ marginLeft: 4, padding: '1px 6px' }}
+              onClick={() => {
+                navigator.clipboard?.writeText(wallet.pubkey);
+                setCopiedWallet(true);
+                window.setTimeout(() => setCopiedWallet(false), 1500);
+              }}
+            >
+              {copiedWallet ? 'Copied!' : 'Copy'}
+            </button>
           </span>
           <button type="button" className="btn" onClick={() => openWalletPnlAudit(walletQueryInput)}>
             Wallet PnL Audit
@@ -669,6 +719,41 @@ export default function App() {
             ))}
           </div>
 
+          <div className="filter-chips" style={{ alignItems: 'center', marginTop: 4 }}>
+            <span style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              Quick Audit:
+            </span>
+            <button
+              type="button"
+              className={`chip ${selectedMint === 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN' ? 'active' : ''}`}
+              onClick={() => {
+                setSelectedPoolAddr('');
+                setSelectedMint('JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN');
+                setTradeSizeUsd(1000);
+              }}
+            >
+              Audit JUP (ALLOW)
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={() => {
+                setTradeSizeUsd(1000);
+                if (tab === 'trending' && !searchInput.trim() && pools.length > 0) {
+                  setSelectedMint(pools[0].baseMint);
+                  setSelectedPoolAddr(pools[0].address);
+                } else {
+                  setSelectedPoolAddr('');
+                  setSelectedMint('');
+                  setSearchInput('');
+                  setTab('trending');
+                }
+              }}
+            >
+              Trending #1
+            </button>
+          </div>
+
           <div className="pool-list">
             {poolsLoading && <div style={{ color: 'var(--muted)', padding: 12 }}>Loading live Solana pools...</div>}
             {poolsError && <div className="banner banner-fail">{poolsError}</div>}
@@ -719,6 +804,37 @@ export default function App() {
 
         {/* Right Workspace */}
         <section className="main-col">
+          {txBanner && (
+            <div
+              className={`banner banner-${txBanner.kind}`}
+              style={{
+                position: 'sticky',
+                top: 8,
+                zIndex: 20,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 10
+              }}
+            >
+              <span>
+                {txBanner.text}{' '}
+                {txBanner.url && (
+                  <a href={txBanner.url} target="_blank" rel="noreferrer" style={{ fontWeight: 700 }}>
+                    {txBanner.linkLabel || 'View on Solana Explorer ->'}
+                  </a>
+                )}
+              </span>
+              <button
+                type="button"
+                className="chip"
+                aria-label="Dismiss notification"
+                onClick={() => setTxBanner(null)}
+              >
+                ×
+              </button>
+            </div>
+          )}
           {analysisError && <div className="banner banner-fail">{analysisError}</div>}
 
           {!analysis && analysisLoading && (
@@ -907,14 +1023,21 @@ export default function App() {
                       <span>Required Breakeven Move</span>
                       <b className="pos">+{liveEval.routing.splitRoute.breakevenPct}%</b>
                     </div>
-                    {analysis.jupiterQuote && (
+                    {(jupLoading || liveJupiterQuote?.quote) && (
                       <div className="kv">
-                        <span>Jupiter Live Entry Impact</span>
+                        <span>
+                          Jupiter Live Entry (${(liveJupiterQuote?.sizeUsd ?? tradeSizeUsd).toLocaleString()})
+                        </span>
                         <b className="num" style={{ color: 'var(--cyan)' }}>
-                          {analysis.jupiterQuote.entryImpactBps} bps
-                          {analysis.jupiterQuote.routes.length > 0
-                            ? ` (${analysis.jupiterQuote.routes.slice(0, 2).join(' + ')})`
-                            : ''}
+                          {jupLoading
+                            ? 'Refreshing...'
+                            : liveJupiterQuote?.quote
+                              ? `${liveJupiterQuote.quote.entryImpactBps} bps${
+                                  liveJupiterQuote.quote.routes.length > 0
+                                    ? ` (${liveJupiterQuote.quote.routes.slice(0, 2).join(' + ')})`
+                                    : ''
+                                }`
+                              : 'n/a'}
                         </b>
                       </div>
                     )}
@@ -1182,17 +1305,6 @@ export default function App() {
                   </button>
                 </div>
               </div>
-
-              {txBanner && (
-                <div className={`banner banner-${txBanner.kind}`}>
-                  {txBanner.text}{' '}
-                  {txBanner.url && (
-                    <a href={txBanner.url} target="_blank" rel="noreferrer" style={{ fontWeight: 700 }}>
-                      View on Solana Explorer -&gt;
-                    </a>
-                  )}
-                </div>
-              )}
             </>
           )}
 

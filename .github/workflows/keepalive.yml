@@ -1,0 +1,12 @@
+name: Keep Render Live
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping SlipGuard /api/health
+        run: curl -fsS --max-time 45 https://slipguard-solana.onrender.com/api/health
