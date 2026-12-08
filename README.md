@@ -4,6 +4,8 @@
 
 Built for the **CoinGecko x Solana Long Tail Hackathon — Trading & Financial Markets with CoinGecko Data**.
 
+- **Live Interactive Terminal**: https://slipguard-solana.onrender.com
+- **Live Solana Action / Blink Endpoint**: https://slipguard-solana.onrender.com/api/actions/guard
 - **Narrated 1080p Demo Video**: https://youtu.be/lpb7fN3fO1Q
 - **GitHub Repository**: https://github.com/3371403449/slipguard-solana
 
