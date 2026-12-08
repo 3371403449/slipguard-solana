@@ -60,7 +60,8 @@ app.get('/api/health', async (_req, res) => {
 
 app.get('/api/pools', async (req, res) => {
   try {
-    const tab = req.query.tab === 'new' ? 'new' : req.query.tab === 'search' ? 'search' : 'trending';
+    const rawTab = String(req.query.tab || '');
+    const tab = rawTab === 'new' ? 'new' : rawTab === 'megafilter' ? 'megafilter' : rawTab === 'search' ? 'search' : 'trending';
     const q = typeof req.query.q === 'string' ? req.query.q : undefined;
     const pools = await getSolanaPools(tab, q);
     res.json({ apiTier: getApiTier(), tab, count: pools.length, pools });
@@ -85,7 +86,15 @@ app.get('/api/analyze/:mint', async (req, res) => {
       getSolPriceUsd()
     ]);
 
-    if (mintAudit.top10HolderPct == null && bundle.tokenInfo?.topHoldersFromApi?.length) {
+    if (bundle.topHolders.length > 0) {
+      if (mintAudit.top1HolderPct == null) {
+        mintAudit.top1HolderPct = Math.round(bundle.topHolders[0].percentage * 10) / 10;
+      }
+      if (mintAudit.top10HolderPct == null) {
+        const sum10 = bundle.topHolders.slice(0, 10).reduce((s, h) => s + h.percentage, 0);
+        mintAudit.top10HolderPct = Math.min(100, Math.round(sum10 * 10) / 10);
+      }
+    } else if (mintAudit.top10HolderPct == null && bundle.tokenInfo?.topHoldersFromApi?.length) {
       const top10Entry = bundle.tokenInfo.topHoldersFromApi.find((h) => h.label === 'top_10');
       if (top10Entry && Number.isFinite(top10Entry.percentage)) {
         mintAudit.top10HolderPct = Math.round(top10Entry.percentage! * 10) / 10;
@@ -118,6 +127,8 @@ app.get('/api/analyze/:mint', async (req, res) => {
       recentTrades: bundle.trades.slice(0, 12),
       cexSpotUsd: bundle.cexSpotUsd,
       cexBasisPct: bundle.cexBasisPct,
+      topHolders: bundle.topHolders,
+      topTraders: bundle.topTraders,
       evaluation
     });
   } catch (err: any) {

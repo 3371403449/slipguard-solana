@@ -218,8 +218,8 @@ export async function getSolPriceUsd(): Promise<{ priceUsd: number; change24hPct
   return { priceUsd: 165, change24hPct: null, source: 'Fallback' };
 }
 
-/** Fetch trending, newly launched, or searched Solana DEX pools via CoinGecko / GeckoTerminal. */
-export async function getSolanaPools(tab: 'trending' | 'new' | 'search', query?: string): Promise<PoolSnapshot[]> {
+/** Fetch trending, newly launched, megafilter liquid, or searched Solana DEX pools via CoinGecko / GeckoTerminal. */
+export async function getSolanaPools(tab: 'trending' | 'new' | 'megafilter' | 'search', query?: string): Promise<PoolSnapshot[]> {
   const cfg = getTierConfig();
   const inc = 'include=base_token,quote_token,dex';
   let url = `${cfg.onchainBase}/networks/solana/trending_pools?${inc}&page=1`;
@@ -228,6 +228,13 @@ export async function getSolanaPools(tab: 'trending' | 'new' | 'search', query?:
   if (tab === 'new') {
     url = `${cfg.onchainBase}/networks/solana/new_pools?${inc}&page=1`;
     cacheKey = `pools_new_${cfg.tier}`;
+  } else if (tab === 'megafilter') {
+    if (cfg.tier === 'pro') {
+      url = `${cfg.onchainBase}/pools/megafilter?networks=solana&reserve_in_usd_min=100000&h24_volume_usd_min=50000&sort=h24_tx_count_desc&page=1&${inc}`;
+      cacheKey = `pools_megafilter_pro`;
+    } else {
+      cacheKey = `pools_megafilter_public_fallback`;
+    }
   } else if (tab === 'search' && query && query.trim()) {
     const q = encodeURIComponent(query.trim());
     url = `${cfg.onchainBase}/search/pools?query=${q}&network=solana&${inc}&page=1`;
@@ -239,7 +246,8 @@ export async function getSolanaPools(tab: 'trending' | 'new' | 'search', query?:
   const incMap = buildIncludedMap(raw.included || []);
   const pools = (raw.data || [])
     .map((r) => normalizePool(r, incMap))
-    .filter((p) => p.baseMint && p.address);
+    .filter((p) => p.baseMint && p.address && !/[^\x20-\x7E]/.test(p.baseSymbol))
+    .filter((p) => (tab === 'megafilter' && cfg.tier !== 'pro' ? p.reserveUsd >= 100_000 : true));
 
   // Cache every discovered pool by baseMint so single-mint audit always has fallback depth data
   for (const p of pools) {
@@ -272,6 +280,25 @@ export interface TokenInfoSummary {
   topHoldersFromApi: Array<{ label?: string; percentage?: number }> | null;
 }
 
+export interface TopHolderEntry {
+  rank: number;
+  address: string;
+  label: string | null;
+  percentage: number;
+  valueUsd: number | null;
+}
+
+export interface TopTraderEntry {
+  address: string;
+  realizedPnlUsd: number;
+  unrealizedPnlUsd: number | null;
+  totalBuyUsd: number;
+  totalSellUsd: number;
+  totalBuyCount: number;
+  totalSellCount: number;
+  explorerUrl: string;
+}
+
 export interface TokenMarketBundle {
   pools: PoolSnapshot[];
   primaryPool: PoolSnapshot | null;
@@ -282,6 +309,8 @@ export interface TokenMarketBundle {
   tradeFlow: ReturnType<typeof computeTradeFlowMetrics>;
   cexSpotUsd: number | null;
   cexBasisPct: number | null;
+  topHolders: TopHolderEntry[];
+  topTraders: TopTraderEntry[];
 }
 
 /**
@@ -327,8 +356,8 @@ export async function getTokenMarketBundle(mint: string, preferredPoolAddress?: 
     (preferredPoolAddress && pools.find((p) => p.address === preferredPoolAddress)) || pools[0] || null;
   const ohlcvPoolAddr = primaryPool?.address || preferredPoolAddress;
 
-  // 2. Fetch token info + 72h hourly OHLCV + recent trades + CoinGecko spot price
-  const [infoRaw, ohlcvRaw, tradesRaw, cgSpotRaw] = await Promise.all([
+  // 2. Fetch token info + 72h hourly OHLCV + recent trades + CoinGecko spot price + Pro holders/traders
+  const [infoRaw, ohlcvRaw, tradesRaw, cgSpotRaw, holdersRaw, tradersRaw] = await Promise.all([
     cachedFetchJson<{ data?: JsonApiRecord }>(
       `token_info_${cfg.tier}_${cleanMint}`,
       isPub ? 240_000 : 120_000,
@@ -360,7 +389,25 @@ export async function getTokenMarketBundle(mint: string, preferredPoolAddress?: 
       `${cfg.cgBase}/simple/token_price/solana?contract_addresses=${cleanMint}&vs_currencies=usd`,
       cfg.cgHeaders,
       false
-    ).catch(() => null)
+    ).catch(() => null),
+    cfg.tier === 'pro'
+      ? cachedFetchJson<{ data?: { attributes?: { holders?: any[] } } }>(
+          `top_holders_pro_${cleanMint}`,
+          120_000,
+          `${cfg.onchainBase}/networks/solana/tokens/${cleanMint}/top_holders?holders=10`,
+          cfg.onchainHeaders,
+          false
+        ).catch(() => null)
+      : Promise.resolve(null),
+    cfg.tier === 'pro'
+      ? cachedFetchJson<{ data?: { attributes?: { traders?: any[] } } }>(
+          `top_traders_pro_${cleanMint}`,
+          120_000,
+          `${cfg.onchainBase}/networks/solana/tokens/${cleanMint}/top_traders?traders=5`,
+          cfg.onchainHeaders,
+          false
+        ).catch(() => null)
+      : Promise.resolve(null)
   ]);
 
   const infoAttr = infoRaw?.data?.attributes;
@@ -413,6 +460,29 @@ export async function getTokenMarketBundle(mint: string, preferredPoolAddress?: 
       ? Math.round(((dexUsd - cexSpotUsd) / cexSpotUsd) * 10000) / 100
       : null;
 
+  const topHolders: TopHolderEntry[] = (holdersRaw?.data?.attributes?.holders || [])
+    .slice(0, 10)
+    .map((h: any, idx: number) => ({
+      rank: Number(h.rank) || idx + 1,
+      address: String(h.address || ''),
+      label: h.label ? String(h.label) : null,
+      percentage: Math.round((Number(h.percentage) || 0) * 100) / 100,
+      valueUsd: h.value != null ? Math.round(Number(h.value) * 100) / 100 : null
+    }));
+
+  const topTraders: TopTraderEntry[] = (tradersRaw?.data?.attributes?.traders || [])
+    .slice(0, 5)
+    .map((t: any) => ({
+      address: String(t.address || ''),
+      realizedPnlUsd: Math.round((Number(t.realized_pnl_usd) || 0) * 100) / 100,
+      unrealizedPnlUsd: t.unrealized_pnl_usd != null ? Math.round(Number(t.unrealized_pnl_usd) * 100) / 100 : null,
+      totalBuyUsd: Math.round((Number(t.total_buy_usd) || 0) * 100) / 100,
+      totalSellUsd: Math.round((Number(t.total_sell_usd) || 0) * 100) / 100,
+      totalBuyCount: Number(t.total_buy_count) || 0,
+      totalSellCount: Number(t.total_sell_count) || 0,
+      explorerUrl: String(t.explorer_url || `https://solscan.io/account/${t.address}`)
+    }));
+
   return {
     pools,
     primaryPool,
@@ -422,6 +492,8 @@ export async function getTokenMarketBundle(mint: string, preferredPoolAddress?: 
     trades,
     tradeFlow: computeTradeFlowMetrics(trades),
     cexSpotUsd,
-    cexBasisPct
+    cexBasisPct,
+    topHolders,
+    topTraders
   };
 }

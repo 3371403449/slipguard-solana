@@ -41,6 +41,23 @@ interface AnalysisPayload {
   recentTrades: TradeTick[];
   cexSpotUsd: number | null;
   cexBasisPct: number | null;
+  topHolders?: Array<{
+    rank: number;
+    address: string;
+    label: string | null;
+    percentage: number;
+    valueUsd: number | null;
+  }>;
+  topTraders?: Array<{
+    address: string;
+    realizedPnlUsd: number;
+    unrealizedPnlUsd: number | null;
+    totalBuyUsd: number;
+    totalSellUsd: number;
+    totalBuyCount: number;
+    totalSellCount: number;
+    explorerUrl: string;
+  }>;
   evaluation: GuardrailEvaluation;
 }
 
@@ -66,10 +83,12 @@ const POSITIONS_STORAGE_KEY = 'slipguard_paper_positions_v1';
 
 function fmtCompactUsd(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return 'n/a';
-  if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
-  if (n >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M';
-  if (n >= 1e3) return '$' + (n / 1e3).toFixed(1) + 'K';
-  return '$' + n.toFixed(0);
+  const sign = n < 0 ? '-' : '';
+  const a = Math.abs(n);
+  if (a >= 1e9) return sign + '$' + (a / 1e9).toFixed(2) + 'B';
+  if (a >= 1e6) return sign + '$' + (a / 1e6).toFixed(2) + 'M';
+  if (a >= 1e3) return sign + '$' + (a / 1e3).toFixed(1) + 'K';
+  return sign + '$' + a.toFixed(0);
 }
 
 function fmtPctSigned(n: number | null | undefined): string {
@@ -82,7 +101,7 @@ export default function App() {
   const [solPriceUsd, setSolPriceUsd] = useState<number>(165);
   const [solSource, setSolSource] = useState<string>('CoinGecko API');
 
-  const [tab, setTab] = useState<'trending' | 'new'>('trending');
+  const [tab, setTab] = useState<'trending' | 'new' | 'megafilter'>('trending');
   const [searchInput, setSearchInput] = useState<string>('');
   const [minLiqFilter, setMinLiqFilter] = useState<number>(0);
   const [pools, setPools] = useState<PoolSnapshot[]>([]);
@@ -170,7 +189,7 @@ export default function App() {
   }, [urlParams, analysis, tradeSizeUsd, blinkModalJson]);
 
   const loadPools = useCallback(
-    async (mode: 'trending' | 'new' | 'search', query?: string) => {
+    async (mode: 'trending' | 'new' | 'megafilter' | 'search', query?: string) => {
       setPoolsLoading(true);
       setPoolsError(null);
       try {
@@ -495,7 +514,10 @@ export default function App() {
             SOL <b>${solPriceUsd.toFixed(2)}</b> <span style={{ color: 'var(--muted)' }}>({solSource})</span>
           </span>
           <span className="pill">
-            Feed: <b style={{ color: 'var(--emerald)' }}>{apiTier === 'pro' ? 'CoinGecko Pro' : 'GeckoTerminal + CG API'}</b>
+            Feed:{' '}
+            <b style={{ color: 'var(--emerald)' }}>
+              {apiTier === 'pro' ? 'CoinGecko Analyst Pro' : 'GeckoTerminal + CG API'}
+            </b>
           </span>
           <span className="pill num">
             {wallet.mode === 'burner' ? 'Devnet Burner' : 'Wallet'}:{' '}
@@ -550,6 +572,16 @@ export default function App() {
               }}
             >
               New Pools
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${tab === 'megafilter' ? 'active' : ''}`}
+              onClick={() => {
+                setSearchInput('');
+                setTab('megafilter');
+              }}
+            >
+              Liquid {apiTier === 'pro' ? 'Pro' : '100K+'}
             </button>
           </div>
 
@@ -951,6 +983,83 @@ export default function App() {
                   />
                 </div>
               </div>
+
+              {/* Smart-Money Top Traders & Top Holders (CoinGecko Analyst Pro) */}
+              {((analysis.topTraders && analysis.topTraders.length > 0) ||
+                (analysis.topHolders && analysis.topHolders.length > 0)) && (
+                <div className="charts-2">
+                  <div className="panel">
+                    <div className="panel-head">
+                      <h2 className="panel-title">Smart-Money Top Traders (CoinGecko Pro)</h2>
+                      <span style={{ fontSize: 11, color: 'var(--emerald)' }}>Realized PnL</span>
+                    </div>
+                    <table className="ledger-table">
+                      <thead>
+                        <tr>
+                          <th>Wallet</th>
+                          <th>Realized PnL</th>
+                          <th>Bought / Sold</th>
+                          <th>Txs</th>
+                        </tr>
+                      </thead>
+                      <tbody className="num">
+                        {(analysis.topTraders || []).map((t) => (
+                          <tr key={t.address}>
+                            <td>
+                              <a href={t.explorerUrl} target="_blank" rel="noreferrer">
+                                {t.address.slice(0, 5)}..{t.address.slice(-4)}
+                              </a>
+                            </td>
+                            <td className={t.realizedPnlUsd >= 0 ? 'pos' : 'neg'}>
+                              {t.realizedPnlUsd >= 0 ? '+' : ''}
+                              {fmtCompactUsd(t.realizedPnlUsd)}
+                            </td>
+                            <td>
+                              {fmtCompactUsd(t.totalBuyUsd)} / {fmtCompactUsd(t.totalSellUsd)}
+                            </td>
+                            <td>
+                              {t.totalBuyCount}B / {t.totalSellCount}S
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="panel">
+                    <div className="panel-head">
+                      <h2 className="panel-title">Top On-Chain Holders (CoinGecko Pro)</h2>
+                      <span className="num" style={{ fontSize: 11, color: 'var(--muted)' }}>
+                        Top-10: {analysis.mintAudit.top10HolderPct != null ? `${analysis.mintAudit.top10HolderPct}%` : 'n/a'}
+                      </span>
+                    </div>
+                    <table className="ledger-table">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>Holder / Label</th>
+                          <th>Share</th>
+                          <th>Value (USD)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="num">
+                        {(analysis.topHolders || []).slice(0, 5).map((h) => (
+                          <tr key={h.address}>
+                            <td>#{h.rank}</td>
+                            <td>
+                              <a href={`https://solscan.io/account/${h.address}`} target="_blank" rel="noreferrer">
+                                {h.label || `${h.address.slice(0, 5)}..${h.address.slice(-4)}`}
+                              </a>
+                            </td>
+                            <td>{h.percentage.toFixed(2)}%</td>
+                            <td>{fmtCompactUsd(h.valueUsd)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               {/* Guarded Solana Devnet Execution Bar */}
               <div className="exec-bar">

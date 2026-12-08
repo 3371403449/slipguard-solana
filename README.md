@@ -36,7 +36,7 @@ Built for the **CoinGecko x Solana Long Tail Hackathon — Trading & Financial M
 ### 1. Live Trending Guardrail Block (`Poppy` — Shallow Pool `749.1 bps` Round-Trip Caught)
 ![SlipGuard Terminal Block Guardrail](docs/screenshots/1-terminal.png)
 
-### 2. Deep-Liquidity Multi-Pool Split & `ALLOW` Audit (`CATE` — `99/100` Safety Score, `$3,975` Safe Max Size)
+### 2. Deep-Liquidity Multi-Pool Split, Smart-Money & `ALLOW` Audit (`JUP` — `89/100` Safety Score, CoinGecko Pro + Solana RPC)
 ![SlipGuard Terminal Allow Audit](docs/screenshots/2-healthy-allow.png)
 
 ### 3. Live Solana Action / Blink Spec Payload (`GET /api/actions/guard`)
@@ -52,10 +52,13 @@ All CoinGecko and GeckoTerminal requests are routed exclusively through the Node
 - **Live Solana Pool Discovery**:
   - `GET /onchain/networks/solana/trending_pools?include=base_token,quote_token,dex`
   - `GET /onchain/networks/solana/new_pools?include=base_token,quote_token,dex`
+  - `GET /onchain/pools/megafilter?networks=solana&reserve_in_usd_min=100000&h24_volume_usd_min=50000&sort=h24_tx_count_desc` — Analyst/Pro deep-liquidity pool scanner (`Liquid Pro` tab)
   - `GET /onchain/search/pools?query={q}&network=solana`
-- **Multi-Pool Routing, Risk & Microstructure Bundle**:
+- **Multi-Pool Routing, Risk, Smart-Money & Microstructure Bundle**:
   - `GET /onchain/networks/solana/tokens/{mint}/pools` — discovers competing DEX pools to compute optimal split weights
   - `GET /onchain/networks/solana/tokens/{mint}/info` — retrieves CoinGecko GT Security Score, metadata, and fallback holder distribution
+  - `GET /onchain/networks/solana/tokens/{mint}/top_holders?holders=10` — Analyst/Pro top holder concentration & USD value audit
+  - `GET /onchain/networks/solana/tokens/{mint}/top_traders?traders=5` — Analyst/Pro smart-money realized PnL & buy/sell flow leaderboard
   - `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?aggregate=1&limit=72&currency=usd` — drives realized volatility, 24h 95% Historical VaR, max drawdown, and the 72h SVG price chart
   - `GET /onchain/networks/solana/pools/{pool}/trades?trade_volume_in_usd_greater_than=10` — computes live buy/sell swap pressure
   - `GET /simple/price?ids=solana&vs_currencies=usd` & `GET /simple/token_price/solana` — retrieves live SOL/USD gas pricing and DEX-vs-CoinGecko spot basis
